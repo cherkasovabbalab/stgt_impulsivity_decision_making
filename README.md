@@ -1,0 +1,2 @@
+R data analysis script (in Markdown) for a manuscript examining associations of sign-/goal-tracking (defined continuously) with impulsivity and risky decision making across three studies: Impulsivity and Risky Decision Making in Relation to Sign-Tracking in Humans by Krom, Brodie, Potts, Hill, Russell, Clark, Barton, Stoessl, Winstanley & Cherkasova.
+The data for the script (.csv data files, .rds files to help with miltilevel model diagnostics) are at https://osf.io/4gdm5. 

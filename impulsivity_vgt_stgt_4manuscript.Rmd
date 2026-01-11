@@ -1,0 +1,2328 @@
+---
+title: "impulsivity"
+author: "Mariya Cherkasova"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+Load libraries
+
+```{r, include=FALSE}
+rm(list=ls()) #clear env
+library(readr)
+library(lme4)
+library(lattice)
+#library(lmerTest)
+library(ggplot2)
+library(tidyverse)
+library(dplyr)
+library(influence.ME)
+library(gmodels)#CI
+library(corrplot)
+library(arm)
+library(gridExtra)
+library(sjPlot)
+#library(naniar)
+library(QuantPsyc) #lm.beta() for standardized betas
+library(fitdistrplus)
+library(ggcorrplot)
+library(corrtable)
+library(report)
+library(influence.ME)
+library(lm.beta)
+library(rsq)
+library(broom)
+library(flextable)
+library(officer)
+library(ggpubr)
+library(grid)
+```
+
+Theme
+
+```{r, include=FALSE}
+this_theme <- theme(
+  axis.line.x= element_line(colour="black",size=0.5),
+  axis.line.y= element_line(colour="black",size=0.5),
+  plot.title = element_text(size=25, face="bold"),
+  #axis.title.x = element_blank(),
+  axis.title.x = element_text(size=18, face="bold"),
+  axis.title.y = element_text(size=16, face="bold"),
+  axis.text.x = element_text(size=16,face="bold",color="black"),
+  axis.text.y = element_text(size=16,face="bold",color="black"),
+  legend.title = element_blank(),
+  legend.text = element_text(size=15,face="bold"),
+  legend.key= element_blank(),
+  panel.background= element_rect(colour="white",fill="white"),
+  panel.border= element_blank(),
+  #panel.border= element_rect(colour="black",fill=NA,size=2),
+  strip.text.x = element_text(size=20, face="bold"),
+  strip.text.y = element_text(size=20, face="bold"),
+  strip.background = element_rect(colour="white",fill="white"),
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+)
+```
+Load data
+
+```{r, echo=FALSE}
+Allstgtbehupps_summ_cueduncued <-read_csv("C:/Users/mashu/OneDrive/Documents/R/Scripts/impulsivity/Allstgtbehupps_summ_cueduncued_alt_ncrg.csv")
+UncuedAllstgtbehupps <- read_csv("C:/Users/mashu/OneDrive/Documents/R/Scripts/impulsivity/UncuedAllstgtbehupps_full_alt_ncrg.csv")
+```
+
+Factor variables and create second order factors 
+
+```{r, echo=FALSE}
+#Study1=jn; Study3= ncrg; Study3=hannah
+Allstgtbehupps_summ_cueduncued$study <- ifelse(Allstgtbehupps_summ_cueduncued$id < 300, "Study1",ifelse(Allstgtbehupps_summ_cueduncued$id < 400, "Study2", "Study3"))
+UncuedAllstgtbehupps$study <- ifelse(UncuedAllstgtbehupps$id < 300, "Study1",ifelse(UncuedAllstgtbehupps$id < 400, "Study2", "Study3"))
+
+Allstgtbehupps_summ_cueduncued$sex <- factor(Allstgtbehupps_summ_cueduncued$sex)
+Allstgtbehupps_summ_cueduncued$pit_version <- factor(Allstgtbehupps_summ_cueduncued$pit_version)
+Allstgtbehupps_summ_cueduncued$study <- factor(Allstgtbehupps_summ_cueduncued$study)
+
+UncuedAllstgtbehupps$id <- factor(UncuedAllstgtbehupps$id)
+UncuedAllstgtbehupps$pit_version <- factor(UncuedAllstgtbehupps$pit_version)
+UncuedAllstgtbehupps$study <- factor(UncuedAllstgtbehupps$study)
+UncuedAllstgtbehupps$task_order <- factor(UncuedAllstgtbehupps$task_order)
+
+## Second order factors
+Allstgtbehupps_summ_cueduncued <- mutate(Allstgtbehupps_summ_cueduncued, emotionbased =(NegUrg+ PosUrg)/2) #emotion based rash action
+Allstgtbehupps_summ_cueduncued <- mutate(Allstgtbehupps_summ_cueduncued, defconsc =(Premeditation + Perseverance)/2) #deficits in conscientiousness
+Allstgtbehupps_summ_cueduncued <- mutate(Allstgtbehupps_summ_cueduncued, upps.p.total =(NegUrg+ PosUrg+Premeditation + Perseverance+SensationSeeking)/5)
+
+```
+
+Summary table by study & chi squares
+```{r}
+
+table <- Allstgtbehupps_summ_cueduncued %>% 
+  group_by(study) %>% 
+  summarise(n = n(), male = sum(sex=="male"),female = sum(sex=="female"),`Age (mean)` = mean(age),`Age (SD)` = sd(age),`PIT version 1`=sum(pit_version=="PIT1"), 
+            `PIT version 2`=sum(pit_version=="PIT2"),`Gaze index (median)`= median(gazeidx), `Emotion based rash action (mean)` = mean(emotionbased, na.rm=TRUE), 
+            `Emotion based rash action (SD)` = sd(emotionbased,na.rm=TRUE),`Deficits in conscientiousness (mean)` = mean(defconsc,na.rm=TRUE), 
+            `Deficits in conscientiousness (SD)` = sd(defconsc,na.rm=TRUE), `Sensation seeking (mean)`= mean(SensationSeeking,na.rm=TRUE), 
+            `Sensation seeking (SD)`= sd(SensationSeeking,na.rm=TRUE),
+            `Negative urgency (mean)`= mean(NegUrg,na.rm=TRUE), `Negative urgency (SD)`= sd(NegUrg,na.rm=TRUE),`Positive urgency (mean)`= mean(PosUrg,na.rm=TRUE),
+            `Positive urgency (SD)`= sd(PosUrg,na.rm=TRUE),
+            `Lack of premeditation (mean)`= mean(Premeditation,na.rm=TRUE), `Lack of premeditation (SD)`= sd(Premeditation,na.rm=TRUE), 
+            `Lack of perseverance (mean)`= mean(Perseverance,na.rm=TRUE),
+            `Lack of perseverance (SD)`= sd(Perseverance,na.rm=TRUE))
+
+#write.csv(table, file = "table1.csv") #uncomment if intending to write as a .csv file
+
+chisq.test(Allstgtbehupps_summ_cueduncued$study, Allstgtbehupps_summ_cueduncued$pit_version)
+chisq.test(Allstgtbehupps_summ_cueduncued$study, Allstgtbehupps_summ_cueduncued$sex)
+
+```
+
+# Plot variable distributions by study: gaze index and UPPS
+```{r}
+
+#Gaze index by study
+p <- Allstgtbehupps_summ_cueduncued %>% 
+  ggplot(aes(x=study, y=gazeidx, colour=study, fill=study)) +
+  geom_violin(alpha=0.6) +
+  geom_jitter(aes(study=study), position = position_jitterdodge(), shape=21, size=3, colour="black")+
+  xlab("") +
+   ylab("Gaze index") +
+  this_theme
+p
+#ggsave(filename="Gazeindex_by_study_violin.jpg", plot=p, width = 6.5, height = 4.5) #uncomment if want to save figure
+```
+
+## UPPS second-order factors by study: exploratory violin plots
+
+```{r}
+
+p <- Allstgtbehupps_summ_cueduncued %>% 
+  ggplot(aes(x=study, y=emotionbased, colour=study, fill=study)) +
+  geom_violin(alpha=0.6) +
+  geom_jitter(aes(study=study), position = position_jitterdodge(), shape=21, size=3, colour="black")+
+  xlab("") +
+   ylab("UPPS(Emotion Based Rash Action)") +
+  this_theme
+p
+
+p <- Allstgtbehupps_summ_cueduncued %>% 
+  ggplot(aes(x=study, y=defconsc, colour=study, fill=study)) +
+  geom_violin(alpha=0.6) +
+  geom_jitter(aes(study=study), position = position_jitterdodge(), shape=21, size=3, colour="black")+
+  xlab("") +
+   ylab("UPPS (Deficits in Conscientiousness)") +
+  this_theme
+p
+
+p <- Allstgtbehupps_summ_cueduncued %>% 
+  ggplot(aes(x=study, y=SensationSeeking, colour=study, fill=study)) +
+  geom_violin(alpha=0.6) +
+  geom_jitter(aes(study=study), position = position_jitterdodge(), shape=21, size=3, colour="black")+
+  xlab("") +
+   ylab("UPPS (Sensation Seeking)") +
+  this_theme
+p
+
+#SS and sex
+Allstgtbehupps_summ_cueduncued %>% 
+  ggplot(aes(x=sex, y=SensationSeeking, colour=sex, fill=sex)) +
+  geom_violin(alpha=0.6) +
+  geom_jitter(position = position_jitterdodge(), shape=21, size=3, colour="black")+
+  xlab("") +
+   ylab("Sensation Seeking") +
+  this_theme
+
+```
+
+#UPPS models collapsing across 3 studies
+In the paper, we report the second order factor models: Urgency (emotion-based rash action), Deficits in Conscientiousness (DC), and Sensation Seeking (SS)
+
+```{r}
+
+ml.em <- lm(emotionbased ~ gazeidx*sex + pit_version, data = Allstgtbehupps_summ_cueduncued)
+summary(ml.em)
+confint(ml.em)
+
+#Cohen's F
+rsq.full <-summary(ml.em)$r.squared
+ml.em.reduced <- lm(emotionbased ~ sex + pit_version, data = Allstgtbehupps_summ_cueduncued)
+rsq.reduced <- summary(ml.em.reduced)$r.squared
+CohenF <- (rsq.full-rsq.reduced)/(1-rsq.full)
+CohenF #small effect - 0.02
+
+ml.dc <- lm(defconsc ~ gazeidx*sex + pit_version, data = Allstgtbehupps_summ_cueduncued)
+summary(ml.dc)
+confint(ml.dc)
+
+ml.ss <- lm(SensationSeeking ~ gazeidx*sex + pit_version, data = Allstgtbehupps_summ_cueduncued)
+summary(ml.ss)
+confint(ml.ss)
+
+#Cohen's F
+rsq.full <-summary(ml.ss)$r.squared
+ml.ss.reduced <- lm(SensationSeeking ~ gazeidx + pit_version, data = Allstgtbehupps_summ_cueduncued)
+rsq.reduced <- summary(ml.ss.reduced)$r.squared
+CohenF <- (rsq.full-rsq.reduced)/(1-rsq.full)
+CohenF #medium effect - 0.13
+
+```
+
+Regression diagnostics
+```{r}
+plot(ml.em)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.em$model))
+plot(ml.em, which=4)
+
+plot(ml.dc)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.dc$model))
+plot(ml.dc, which=4)
+
+plot(ml.ss)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.ss$model))
+plot(ml.ss, which=4)
+```
+
+#UPPS models Study 1
+
+```{r}
+
+ml.eb.jn <- lm(emotionbased ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study1"))
+summary(ml.eb.jn)
+confint(ml.eb.jn)
+
+ml.dc.jn <- lm(defconsc ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study1"))
+summary(ml.dc.jn)
+confint(ml.dc.jn)
+
+ml.ss.jn <- lm(SensationSeeking ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study1"))
+summary(ml.ss.jn)
+confint(ml.ss.jn)
+
+#Cohen's F
+rsq.full <-summary(ml.ss.jn)$r.squared
+ml.ss.jn.reduced <- lm(SensationSeeking ~ gazeidx + pit_version, data = Allstgtbehupps_summ_cueduncued)
+rsq.reduced <- summary(ml.ss.jn.reduced)$r.squared
+CohenF <- (rsq.full-rsq.reduced)/(1-rsq.full)
+CohenF #medium effect - 0.13
+
+```
+Regression diagnostics
+
+```{r}
+plot(ml.eb.jn)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.eb.jn$model))
+plot(ml.eb.jn, which=4)
+
+# value in row 92 (participant 200) seems influential on the regression coefficient - re-fitting the model excluding this observation below
+
+ml.eb.jn.no200 <- lm(emotionbased ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study1", !id==200))
+summary(ml.eb.jn.no200) # this does not change the significance of any coefficients
+confint(ml.eb.jn.no200)
+
+plot(ml.dc.jn)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.dc.jn$model))
+plot(ml.dc.jn, which=4)
+
+plot(ml.ss.jn)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.ss.jn$model))
+plot(ml.ss.jn, which=4)
+
+```
+#UPPS models Study 2
+
+```{r}
+ml.eb.ncrg <- lm(emotionbased ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study2"))
+summary(ml.eb.ncrg)
+confint(ml.eb.ncrg)
+
+ml.dc.ncrg <- lm(defconsc ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study2"))
+summary(ml.dc.ncrg)
+confint(ml.dc.ncrg)
+
+ml.ss.ncrg <- lm(SensationSeeking ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study2"))
+summary(ml.ss.ncrg)
+confint(ml.ss.ncrg)
+
+```
+
+Regression diagnostics
+```{r}
+plot(ml.eb.ncrg)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.eb.ncrg$model))
+plot(ml.eb.ncrg, which=4)
+
+# Scale - location plot slopes upwards to the right - may be heteroschedasticity
+plot(ml.dc.ncrg) 
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.dc.ncrg$model))
+plot(ml.dc.ncrg, which=4)
+
+plot(ml.ss.ncrg)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.ss.ncrg$model))
+plot(ml.ss.ncrg, which=4)
+
+```
+#UPPS models Study 3
+
+```{r}
+
+ml.eb.hannah <- lm(emotionbased ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study3"))
+summary(ml.eb.hannah)
+confint(ml.eb.hannah)
+
+#Cohen's F
+rsq.full <-summary(ml.eb.hannah)$r.squared
+ml.eb.hannah.reduced <- lm(emotionbased ~ sex + pit_version, data = Allstgtbehupps_summ_cueduncued)
+rsq.reduced <- summary(ml.eb.hannah.reduced)$r.squared
+CohenF <- (rsq.full-rsq.reduced)/(1-rsq.full)
+CohenF #small effect - 1.0
+
+ml.dc.hannah <- lm(defconsc ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study3"))
+summary(ml.dc.hannah)
+confint(ml.dc.hannah)
+
+#Cohen's F
+rsq.full <-summary(ml.dc.hannah)$r.squared
+ml.dc.hannah.reduced <- lm(emotionbased ~ sex + pit_version, data = Allstgtbehupps_summ_cueduncued)
+rsq.reduced <- summary(ml.dc.hannah.reduced)$r.squared
+CohenF <- (rsq.full-rsq.reduced)/(1-rsq.full)
+CohenF #small effect - 0.10
+
+ml.ss.hannah <- lm(SensationSeeking ~ gazeidx*sex + pit_version, data = filter(Allstgtbehupps_summ_cueduncued,study=="Study3"))
+summary(ml.ss.hannah)
+confint(ml.ss.hannah)
+
+#Cohen's F
+rsq.full <-summary(ml.ss.hannah)$r.squared
+ml.ss.hannah.reduced <- lm(SensationSeeking ~ gazeidx + pit_version, data = Allstgtbehupps_summ_cueduncued)
+rsq.reduced <- summary(ml.ss.hannah.reduced)$r.squared
+CohenF <- (rsq.full-rsq.reduced)/(1-rsq.full)
+CohenF #medium effect - 0.19
+
+```
+
+Regression diagnostics
+```{r}
+plot(ml.eb.hannah)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.eb.hannah$model))
+plot(ml.eb.hannah, which=4)
+
+plot(ml.dc.hannah) 
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.dc.hannah$model))
+plot(ml.dc.hannah, which=4)
+
+plot(ml.ss.hannah)
+# Cook's D plot
+# identify D values > 4/(n-k-1)
+cutoff <- 4/(nrow(ml.ss.hannah$model))
+plot(ml.ss.hannah, which=4)
+```
+#UPPS plots: Urgency
+
+```{r}
+#alternative plotting theme for 3 studies
+this_theme2 <- theme(
+  axis.line.x= element_line(colour="black",size=0.5),
+  axis.line.y= element_line(colour="black",size=0.5),
+  plot.title = element_text(size=25, face="bold"),
+  #axis.title.x = element_blank(),
+  axis.title.x = element_text(size=18, face="bold"),
+  axis.title.y = element_text(size=16, face="bold"),
+  axis.text.x = element_text(size=8,face="bold",color="black"),
+  axis.text.y = element_text(size=16,face="bold",color="black"),
+  legend.title = element_blank(),
+  legend.text = element_text(size=15,face="bold"),
+  legend.key= element_blank(),
+  panel.background= element_rect(colour="white",fill="white"),
+  panel.border= element_blank(),
+  #panel.border= element_rect(colour="black",fill=NA,size=2),
+  strip.text.x = element_text(size=20, face="bold"),
+  strip.text.y = element_text(size=20, face="bold"),
+  strip.background = element_rect(colour="white",fill="white"),
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+)
+
+p.urgency <- ggplot(Allstgtbehupps_summ_cueduncued, aes(x=gazeidx, y=emotionbased, color=sex)) +
+  geom_point(size=3) + geom_smooth(method=lm)+
+  xlab("Gaze index")+
+  ylab("Urgency")+
+  this_theme
+p.urgency
+#ggsave(filename="urgency.tiff", plot=p.urgency, width = 6.5, height = 4.5) #uncomment if want to save fig
+
+
+p.urgency.studies <- ggplot(Allstgtbehupps_summ_cueduncued, aes(x=gazeidx, y=emotionbased, color=sex)) +
+  geom_point(size=3) + geom_smooth(method=lm)+
+  xlab("Gaze index")+
+  ylab("UPPS (Urgency)")+
+  facet_wrap( ~ study, nrow = 1)+
+  this_theme2
+p.urgency.studies
+#ggsave(filename="urgency_studies.tiff", plot=p.urgency.studies, width = 9, height = 4.5) #uncomment if want to save fig
+
+```
+#UPPS plots: deficits in conscientiousness
+
+```{r}
+
+p.dc <- ggplot(Allstgtbehupps_summ_cueduncued, aes(x=gazeidx, y=defconsc, color=sex)) +
+  geom_point(size=3) + geom_smooth(method=lm)+
+  xlab("Gaze index")+
+  ylab("Deficits in conscientiousness")+
+  this_theme
+p.dc
+#ggsave(filename="DC.tiff", plot=p.dc, width = 6.5, height = 4.5) #uncomment if want to save fig
+
+
+p.dc.studies <- ggplot(Allstgtbehupps_summ_cueduncued, aes(x=gazeidx, y=defconsc, color=sex)) +
+  geom_point(size=3) + geom_smooth(method=lm)+
+  xlab("Gaze index")+
+  ylab("UPPS (Deficits in conscientiousness)")+
+  facet_wrap( ~ study, nrow = 1)+
+  this_theme2
+p.dc.studies
+#ggsave(filename="DC_studies.tiff", plot=p.dc.studies, width = 9, height = 4.5) #uncomment if want to save fig
+
+```
+#UPPS plots: sensation seeking
+
+```{r}
+
+p.ss <- ggplot(Allstgtbehupps_summ_cueduncued, aes(x=gazeidx, y=SensationSeeking, color=sex)) +
+  geom_point(size=3) + geom_smooth(method=lm)+
+  xlab("Gaze index")+
+  ylab("Sensation seeking")+
+  this_theme
+p.ss
+#ggsave(filename="SS.tiff", plot=p, width = 6.5, height = 4.5) #uncomment if want to save fig
+
+p.ss.studies <- ggplot(Allstgtbehupps_summ_cueduncued, aes(x=gazeidx, y=SensationSeeking, color=sex)) +
+  geom_point(size=3) + geom_smooth(method=lm)+
+  xlab("Gaze index")+
+  ylab("UPPS (Sensation seeking)")+
+  facet_wrap( ~ study, nrow = 1)+
+  this_theme2
+p.ss.studies
+
+#ggsave(filename="SS_studies.tiff", plot=p, width = 9, height = 4.5) #uncomment if want to save fig
+
+```
+
+#VGT 
+
+```{r}
+#correct EVRs
+UncuedAllstgtbehupps$EVrisky <- UncuedAllstgtbehupps$loprob*UncuedAllstgtbehupps$himag
+UncuedAllstgtbehupps$EVsafe <- UncuedAllstgtbehupps$hiprob*UncuedAllstgtbehupps$lomag
+UncuedAllstgtbehupps$EVR <- round((UncuedAllstgtbehupps$EVrisky-UncuedAllstgtbehupps$EVsafe)/((UncuedAllstgtbehupps$EVrisky+UncuedAllstgtbehupps$EVsafe)/2), 2)
+
+# create UPPS second order factors in the VGT data frame
+UncuedAllstgtbehupps$EmotionBased <-(UncuedAllstgtbehupps$NegUrg + UncuedAllstgtbehupps$PosUrg)/2
+UncuedAllstgtbehupps$Consc <-(UncuedAllstgtbehupps$Premeditation + UncuedAllstgtbehupps$Perseverance)/2
+
+ml.vgt = glmer(risk ~ gazeidx*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id), data=UncuedAllstgtbehupps, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt)
+
+#Table
+summary <- summary(ml.vgt)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.ft <- as.data.frame(tab)
+vgt.ft <- round(vgt.ft,3)
+vgt.ft <- tibble::rownames_to_column(vgt.ft, var = "Predictor")
+
+vgt.ft.table <- vgt.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_table <- flextable(vgt.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_table)
+print(doc, target = "apa_vgt_table.docx")
+
+# Plot effects
+p.vgt <- plot_model(ml.vgt,type="pred", terms=c("EVR", "sex", "gazeidx"),pred.type="fe", grid = FALSE, colors=c( "indianred","cyan4"))+ylab("p(Riskier prospect)")+ xlab("Expected Value Ratio (EVR)") + 
+  theme_bw() +
+  theme(plot.background  = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    legend.title = element_blank(),
+    panel.spacing = unit(2, "lines"),
+    axis.title.x = element_text(size = 18, face = "bold"),
+    axis.title.y = element_text(size = 18, face = "bold"),
+    axis.text.y = element_text(size = 16, face="bold"),
+    legend.text = element_text(size = 16),
+    legend.key.size = unit(1.2, "cm"),
+    strip.text = element_text(size = 12, face = "bold"))
+p.vgt
+
+#ggsave(filename="vgt_stgt_sex.tiff", plot=p, width = 7, height = 4.5 ) uncomment if want to save fig
+
+p2.vgt<- plot_model(ml.vgt,type="pred", terms=c("EVR", "gazeidx"),pred.type="fe", grid = FALSE)+ylab("p(Riskier prospect)")+ xlab("Expected Value Ratio (EVR)") + theme_bw() +theme(plot.background = element_blank(),panel.grid.major = element_blank(),panel.grid.minor = element_blank(),legend.title = element_blank(),panel.spacing = unit(2, "lines"), axis.title.x = element_text(size=20, face="bold"),
+  axis.title.y = element_text(size=20, face="bold"))
+p2.vgt
+```
+
+## VGT diagnostics
+Influence.ME: residuals
+```{r}
+# resid plot - are they normal?
+plot(resid(ml.vgt))
+
+binnedplot(fitted(ml.vgt), 
+           residuals(ml.vgt, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV. Looks like smaller residuals at high EV (presumably bound by ceiling/floor). 
+ggplot(data.frame(x1=UncuedAllstgtbehupps$EVR,pearson=residuals(ml.vgt,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Influence.ME: influence model est
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_STGT_impulsivity_influenceme.rds")
+model_est <- readRDS("vgt_STGT_impulsivity_influenceme.rds")
+```
+Influence.ME: dfbetas
+
+```{r}
+model_est.dfB <- dfbetas(model_est) #214 might be influential
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.148, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+```
+
+Influence.ME: Cook's
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.02, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+
+Influence.ME: model significance
+-No influential observations that change significance
+```{r}
+sigtest(model_est, test=1.96)$`gazeidx`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:EVR`# no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`gazeidx:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`pit_versionPIT2` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+
+```
+#VGT Study 1
+
+```{r}
+#create JN data set
+vgt.uncued.jn <- filter(UncuedAllstgtbehupps,study=="Study1")
+
+#EVs & EVRs for supplement Table S1
+vgt.uncued.jn$evsafe <- vgt.uncued.jn$hiprob*vgt.uncued.jn$lomag
+vgt.uncued.jn$evrisky <- vgt.uncued.jn$loprob*vgt.uncued.jn$himag
+
+jn.EVRs <- vgt.uncued.jn %>% 
+  group_by(EVR) %>% 
+  summarise(EVR=EVR[1], evsafe=evsafe[1], evrisky=evrisky[1], hiprob=hiprob[1], lomag=lomag[1], loprob=loprob[1], himag =himag[1])
+
+write.csv(jn.EVRs, file = "jn.EVRs.csv")
+
+#model
+
+ml.vgt.jn = glmer(risk ~ gazeidx*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id), data=vgt.uncued.jn, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.jn)
+
+summary <- summary(ml.vgt.jn)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.jn, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.jn.ft <- as.data.frame(tab)
+vgt.jn.ft <- round(vgt.jn.ft,3)
+vgt.jn.ft <- tibble::rownames_to_column(vgt.jn.ft, var = "Predictor")
+
+vgt.jn.ft.table <- vgt.jn.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_jn_table <- flextable(vgt.jn.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_jn_table)
+print(doc, target = "apa_vgt_jn_table.docx")
+
+
+#Plots
+p.vgt.study1 <- plot_model(ml.vgt.jn,type="pred", terms=c("EVR", "sex", "gazeidx"),pred.type="fe", grid = FALSE, colors=c( "indianred","cyan4"))+ylab("p(Riskier prospect)")+ xlab("Expected Value Ratio (EVR)") + theme_bw() +theme(plot.background = element_blank(),panel.grid.major = element_blank(),panel.grid.minor = element_blank(),legend.title = element_blank(),panel.spacing = unit(2, "lines"), axis.title.x = element_text(size=20, face="bold"),
+  axis.title.y = element_text(size=20, face="bold"))
+p.vgt.study1
+#ggsave(filename="vgt_stgt_sex.study1.jpg", plot=p.vgt.study1, width = 7, height = 4.5 ) #uncomment if wanting to save fig
+
+```
+
+## VGT Study 1 diagnostics
+Influence.ME: residuals
+```{r}
+plot(resid(ml.vgt.jn))
+
+binnedplot(fitted(ml.vgt.jn), 
+           residuals(ml.vgt.jn, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV. Looks like smaller residuals at high EV (presumably bound by ceiling/floor). 
+ggplot(data.frame(x1=vgt.uncued.jn$EVR,pearson=residuals(ml.vgt.jn,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+Influence.ME: influence model est
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.jn,group="id", count = TRUE)
+#saveRDS(model_est, file = "Study1vgt_STGT_impulsivity_influenceme.rds")
+model_est <- readRDS("Study1vgt_STGT_impulsivity_influenceme.rds")
+```
+Influence.ME: influence DFbetas
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.26, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+sort(model_est.dfB[1:57,9])
+```
+
+Influence.ME: influence Cook's
+```{r}
+cooks.distance(model_est) #125 and 207 have high DF betas for sex effect and high Cook's
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+
+Influence.ME: model significance
+```{r}
+sigtest(model_est, test=1.96)$`gazeidx`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# 124 changes significance but not esp influential
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:EVR`# many cases whose elimination changes significance (111,114,117,137,148,156,163,166,168,183), but none with high Cook's, 114 has high DF-beta 
+sigtest(model_est, test=1.96)$`gazeidx:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`gazeidx:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`pit_versionPIT2` # many cases change significance 
+sigtest(model_est, test=1.96)$`task_ordersecond` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+# VGT Study 1 (adjusted model)
+
+```{r}
+vgt.uncued.jn.no114 <- vgt.uncued.jn %>% 
+  filter(!id=="114")
+
+ml.vgt.jn.no114 = glmer(risk ~ gazeidx*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id), data=vgt.uncued.jn.no114, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.jn.no114)
+
+# Table
+
+summary <- summary(ml.vgt.jn.no114)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.jn.no114, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.jn.adjusted.ft <- as.data.frame(tab)
+vgt.jn.adjusted.ft <- round(vgt.jn.adjusted.ft,3)
+vgt.jn.adjusted.ft <- tibble::rownames_to_column(vgt.jn.adjusted.ft, var = "Predictor")
+
+vgt.jn.adjusted.ft.table <- vgt.jn.adjusted.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_jn_adjusted_table <- flextable(vgt.jn.adjusted.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_jn_adjusted_table)
+print(doc, target = "apa_vgt_jn_adjusted_table.docx")
+
+```
+
+#VGT Study 2
+
+```{r}
+vgt.uncued.ncrg <- filter(UncuedAllstgtbehupps,study=="Study2")
+
+#EVs & EVRs for supplement Table S1
+vgt.uncued.ncrg$evsafe <- vgt.uncued.ncrg$hiprob*vgt.uncued.ncrg$lomag
+vgt.uncued.ncrg$evrisky <- vgt.uncued.ncrg$loprob*vgt.uncued.ncrg$himag
+
+ncrg.EVRs <- vgt.uncued.ncrg %>% 
+  group_by(EVR) %>% 
+  summarise(EVR=EVR[1], evsafe=evsafe[1], evrisky=evrisky[1], hiprob=hiprob[1], lomag=lomag[1], loprob=loprob[1], himag =himag[1])
+
+write.csv(ncrg.EVRs, file = "ncrg.EVRs.csv")
+
+#Model
+
+ml.vgt.ncrg = glmer(risk ~ gazeidx*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id), data=vgt.uncued.ncrg, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.ncrg)
+
+summary <- summary(ml.vgt.ncrg)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.ncrg, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.ncrg.ft <- as.data.frame(tab)
+vgt.ncrg.ft <- round(vgt.ncrg.ft,3)
+vgt.ncrg.ft <- tibble::rownames_to_column(vgt.ncrg.ft, var = "Predictor")
+
+vgt.ncrg.ft.table <- vgt.ncrg.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_ncrg_table <- flextable(vgt.ncrg.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_ncrg_table)
+print(doc, target = "apa_vgt_ncrg_table.docx")
+
+
+p.vgt.study2 <- plot_model(ml.vgt.ncrg,type="pred", terms=c("EVR", "sex", "gazeidx"),pred.type="fe", grid = FALSE, colors=c( "indianred","cyan4"))+ylab("p(Riskier prospect)")+ xlab("Expected Value Ratio (EVR)") + theme_bw() +theme(plot.background = element_blank(),panel.grid.major = element_blank(),panel.grid.minor = element_blank(),legend.title = element_blank(),panel.spacing = unit(2, "lines"), axis.title.x = element_text(size=20, face="bold"),
+  axis.title.y = element_text(size=20, face="bold")) 
+p.vgt.study2
+#ggsave(filename="vgt_stgt_sex_study2.jpg", plot=p.vgt.study2, width = 7, height = 4.5 )# uncomment if wanting to save figure
+```
+
+## VGT Study2 diagnostics
+Influence.ME: residuals
+
+```{r}
+plot(resid(ml.vgt.ncrg))
+
+binnedplot(fitted(ml.vgt.ncrg), 
+           residuals(ml.vgt.ncrg, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV. Looks like smaller residuals at high EV (presumably bound by ceiling/floor). 
+ggplot(data.frame(x1=vgt.uncued.ncrg$EVR,pearson=residuals(ml.vgt.ncrg,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+Influence.ME: influence model est
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.study2,group="id", count = TRUE)
+#saveRDS(model_est, file = "Study2vgt_STGT_impulsivity_influenceme.rds")
+model_est <- readRDS("Study2vgt_STGT_impulsivity_influenceme.rds")
+```
+Influence.ME: DFbetas
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.27, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+```
+Influence.ME: Cook's
+
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Influence.ME: model significance
+
+```{r}
+sigtest(model_est, test=-1.96)$`gazeidx`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`gazeidx:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`pit_versionPIT2` # no cases whose elimination changes significance 
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`scale(trial)` #  no cases whose elimination changes significance
+```
+
+# VGT Study3 
+```{r}
+vgt.uncued.hannah <- filter(UncuedAllstgtbehupps,study=="Study3")
+
+#EVs & EVRs for supplement
+vgt.uncued.hannah$evsafe <- vgt.uncued.hannah$hiprob*vgt.uncued.hannah$lomag
+vgt.uncued.hannah$evrisky <- vgt.uncued.hannah$loprob*vgt.uncued.hannah$himag
+
+hannah.EVRs <- vgt.uncued.hannah %>% 
+  group_by(EVR) %>% 
+  summarise(EVR=EVR[1], evsafe=evsafe[1], evrisky=evrisky[1], hiprob=hiprob[1], lomag=lomag[1], loprob=loprob[1], himag =himag[1])
+
+write.csv(hannah.EVRs, file = "hannah.EVRs.csv")
+
+#model
+
+ml.vgt.hannah = glmer(risk ~ gazeidx*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id), data=vgt.uncued.hannah, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.hannah)
+
+cc <- confint(ml.vgt.hannah,parm="beta_",method="Wald")  ## slow (~ 11 seconds)
+ctab <- cbind(est=fixef(ml.vgt.hannah),cc)
+rtab <- exp(ctab)
+print(rtab,digits=3)
+
+
+p.vgt.study3 <- plot_model(ml.vgt.hannah,type="pred", terms=c("EVR", "sex", "gazeidx"),pred.type="fe", grid = FALSE, colors=c( "indianred","cyan4"))+ylab("p(Riskier prospect)")+ xlab("Expected Value Ratio (EVR)") + theme_bw() +theme(plot.background = element_blank(),panel.grid.major = element_blank(),panel.grid.minor = element_blank(),legend.title = element_blank(),panel.spacing = unit(2, "lines"), axis.title.x = element_text(size=20, face="bold"),
+  axis.title.y = element_text(size=20, face="bold")) 
+p.vgt.study3
+
+#ggsave(filename="vgt_stgt_sex.hannah.jpg", plot=p.vgt.study3, width = 7, height = 4.5 )
+
+```
+## VGT Study 3 diagnostics
+Influence.ME: residuals
+
+```{r,include=FALSE}
+plot(resid(ml.vgt.hannah))
+
+binnedplot(fitted(ml.vgt.hannah), 
+           residuals(ml.vgt.hannah, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV. Looks like smaller residuals at high EV (presumably bound by ceiling/floor). 
+ggplot(data.frame(x1=vgt.uncued.hannah$EVR,pearson=residuals(ml.vgt.hannah,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+Influence.ME: influence model est
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r,include=FALSE}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.hannah,group="id", count = TRUE)
+#saveRDS(model_est, file = "Study3vgt_STGT_impulsivity_influenceme.rds")
+model_est <- readRDS("Study3vgt_STGT_impulsivity_influenceme.rds")
+```
+
+Influence.ME: DFbetas
+
+```{r,include=FALSE}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.23, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+```
+Influence.ME: Cook's
+
+```{r,include=FALSE}
+cooks.distance(model_est) #447, 410, 427, 457, 417
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.05, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Influence.ME: significance
+
+```{r,include=FALSE}
+sigtest(model_est, test=-1.96)$`gazeidx`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`gazeidx:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`gazeidx:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`pit_versionPIT2` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+# UPPS associations with VGT
+## Urgency
+
+```{r}
+UncuedAllstgtbehupps$EmotionBased <-(UncuedAllstgtbehupps$NegUrg + UncuedAllstgtbehupps$PosUrg)/2
+UncuedAllstgtbehupps$Consc <-(UncuedAllstgtbehupps$Premeditation + UncuedAllstgtbehupps$Perseverance)/2
+
+ml.vgt.uppsE = glmer(risk ~ EmotionBased*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id), data=UncuedAllstgtbehupps, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.uppsE)
+
+#Table
+summary <- summary(ml.vgt.uppsE)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.uppsE, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsE.ft <- as.data.frame(tab)
+vgt.uppsE.ft <- round(vgt.uppsE.ft,3)
+vgt.uppsE.ft <- tibble::rownames_to_column(vgt.uppsE.ft, var = "Predictor")
+
+vgt.uppsE.ft.table <- vgt.uppsE.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsE_table <- flextable(vgt.uppsE.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsE_table)
+print(doc, target = "apa_vgt_uppsE_table.docx")
+
+```
+## DC
+
+```{r}
+ml.vgt.uppsC = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id), data=UncuedAllstgtbehupps, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.uppsC)
+
+#Table
+summary <- summary(ml.vgt.uppsC)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.uppsC, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsC.ft <- as.data.frame(tab)
+vgt.uppsC.ft <- round(vgt.uppsC.ft,3)
+vgt.uppsC.ft <- tibble::rownames_to_column(vgt.uppsC.ft, var = "Predictor")
+
+vgt.uppsC.ft.table <- vgt.uppsC.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsC_table <- flextable(vgt.uppsC.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsC_table)
+print(doc, target = "apa_vgt_uppsC_table.docx")
+```
+
+## SS
+```{r}
+ml.vgt.uppsSS = glmer(risk ~ SensationSeeking*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id), data=UncuedAllstgtbehupps, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.uppsSS)
+
+#Table
+summary <- summary(ml.vgt.uppsSS)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.uppsSS, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsS.ft <- as.data.frame(tab)
+vgt.uppsS.ft <- round(vgt.uppsS.ft,3)
+vgt.uppsS.ft <- tibble::rownames_to_column(vgt.uppsS.ft, var = "Predictor")
+
+vgt.uppsS.ft.table <- vgt.uppsS.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsS_table <- flextable(vgt.uppsS.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsS_table)
+print(doc, target = "apa_vgt_uppsS_table.docx")
+```
+
+## VGT UPPS associations diagnostics
+###EBRA
+There are some cases with high DFbetas and Cook's distances but none of them change significance of the coefficients, so no need to exclude cases
+```{r}
+plot(resid(ml.vgt.uppsE))
+
+binnedplot(fitted(ml.vgt.uppsE), 
+           residuals(ml.vgt.uppsE, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.uppsE@frame$EVR,pearson=residuals(ml.vgt.uppsE,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Influence.ME: influence model estimate (EBRA)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.uppsE,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsEB_influenceme.rds")
+model_est <- readRDS("vgt_uppsEB_influenceme.rds")
+```
+
+Influence.ME: DFbetas (EBRA)
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.15, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+```
+Influence.ME: Cook's (EBRA)
+
+```{r}
+cooks.distance(model_est,parameter=2,3,4,5,6,7,8,9,10,11) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.02, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+
+Influence.ME: significance (EBRA)
+```{r}
+sigtest(model_est, test=-1.96)$`EmotionBased`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`EmotionBased:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EmotionBased:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`EmotionBased:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+###DC
+
+```{r}
+plot(resid(ml.vgt.uppsC))
+
+binnedplot(fitted(ml.vgt.uppsC), 
+           residuals(ml.vgt.uppsE, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.uppsC@frame$EVR,pearson=residuals(ml.vgt.uppsC,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+
+```
+
+Influence.ME: influence model estimate (DC)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.uppsC,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsDC_influenceme.rds")
+model_est <- readRDS("vgt_uppsDC_influenceme.rds")
+```
+Influence.ME: DFbetas (DC)
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.15, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+plot(model_est,which="dfbetas",parameters=11,cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+
+```
+Influence.ME: Cook's (DC)
+
+```{r}
+cooks.distance(model_est) #165 in particular has large Cook's
+cook <- as.data.frame(cooks.distance(model_est))
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.02, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Influence.ME: significance (DC)
+
+```{r}
+sigtest(model_est, test=-1.96)$`Consc`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`Consc:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`Consc:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`Consc:sexmale:EVR` # 125,141, 145, 203, 213,221,304,313, 330,333,349,358,415,417,471,479,484 [417 - high Cook's, not hight DFbeta]
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+
+```
+
+###SS
+ 
+```{r}
+plot(resid(ml.vgt.uppsSS))
+
+binnedplot(fitted(ml.vgt.uppsSS), 
+           residuals(ml.vgt.uppsE, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.uppsSS@frame$EVR,pearson=residuals(ml.vgt.uppsSS,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+influence model estimate (SS) ml.vgt.uppsSS
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r,include=FALSE}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.uppsSS,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsSS_influenceme.rds")
+model_est <- readRDS("vgt_uppsSS_influenceme.rds")
+```
+
+Influence.ME: DFbetas (SS)
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.15, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+
+```
+Influence.ME: Cook's (SS)
+
+```{r}
+cooks.distance(model_est)
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.02, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Influence.ME: significance (SS)
+
+```{r}
+sigtest(model_est, test=-1.96)$`SensationSeeking`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`SensationSeeking:EVR`# 168, 471
+sigtest(model_est, test=1.96)$`SensationSeeking:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`SensationSeeking:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+# UPPS associations with VGT: in each study
+## Study 1
+### Urgency
+Association of risk taking with deficits and conscientiousness as a function of sex confirmed in the JN study, with a similar trend for sensation seeking and EBRA.
+```{r}
+ml.vgt.upps.em.jn = glmer(risk ~ EmotionBased*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.jn, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.jn)
+
+#Table
+summary <- summary(ml.vgt.upps.em.jn)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.em.jn, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsE.jn.ft <- as.data.frame(tab)
+vgt.uppsE.jn.ft <- round(vgt.uppsE.jn.ft,3)
+vgt.uppsE.jn.ft <- tibble::rownames_to_column(vgt.uppsE.jn.ft, var = "Predictor")
+
+vgt.uppsE.jn.ft.table <- vgt.uppsE.jn.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsSE_jn_table <- flextable(vgt.uppsE.jn.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsSE_jn_table)
+print(doc, target = "apa_vgt_uppsSE_jn_table.docx")
+
+```
+###DC
+
+```{r}
+ml.vgt.upps.dc.jn = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.jn, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.dc.jn)
+
+#Table
+summary <- summary(ml.vgt.upps.dc.jn)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.dc.jn, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsD.jn.ft <- as.data.frame(tab)
+vgt.uppsD.jn.ft <- round(vgt.uppsD.jn.ft,3)
+vgt.uppsD.jn.ft <- tibble::rownames_to_column(vgt.uppsD.jn.ft, var = "Predictor")
+
+vgt.uppsD.jn.ft.table <- vgt.uppsD.jn.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsD_jn_table <- flextable(vgt.uppsD.jn.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsD_jn_table)
+print(doc, target = "apa_vgt_uppsD_jn_table.docx")
+
+```
+###SS
+
+```{r}
+ml.vgt.upps.ss.jn = glmer(risk ~ SensationSeeking*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.jn, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.ss.jn)
+
+#Table
+summary <- summary(ml.vgt.upps.ss.jn)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.ss.jn, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsSS.jn.ft <- as.data.frame(tab)
+vgt.uppsSS.jn.ft <- round(vgt.uppsSS.jn.ft,3)
+vgt.uppsSS.jn.ft <- tibble::rownames_to_column(vgt.uppsSS.jn.ft, var = "Predictor")
+
+vgt.uppsSS.jn.ft.table <- vgt.uppsSS.jn.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsSS_jn_table <- flextable(vgt.uppsSS.jn.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsSS_jn_table)
+print(doc, target = "apa_vgt_uppsSS_jn_table.docx")
+
+```
+
+## VGT UPPS Study 1 associations diagnostics
+### Urgency
+```{r}
+plot(resid(ml.vgt.upps.em.jn))
+
+binnedplot(fitted(ml.vgt.upps.em.jn), 
+           residuals(ml.vgt.upps.em.jn, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.em.jn@frame$EVR,pearson=residuals(ml.vgt.upps.em.jn,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+Inluence.ME: influence model estimate (EBRA)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r,include=FALSE}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.upps.em.jn,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsEB_Study1_influenceme.rds")
+model_est <- readRDS("vgt_uppsEB_Study1_influenceme.rds")
+
+```
+
+Inluence.ME: DFBetas (EBRA)
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.26, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.26, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (EBRA)
+
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Inluence.ME: significance (EBRA)
+
+```{r}
+sigtest(model_est, test=-1.96)$`EmotionBased`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`EmotionBased:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`EmotionBased:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`EmotionBased:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=-1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+
+###DC
+```{r}
+plot(resid(ml.vgt.upps.dc.jn)) 
+
+binnedplot(fitted(ml.vgt.upps.dc.jn), 
+           residuals(ml.vgt.upps.dc.jn, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.dc.jn@frame$EVR,pearson=residuals(ml.vgt.upps.dc.jn,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+Inluence.ME: influence model estimate (DC)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r,include=FALSE}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.upps.dc.jn,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsDC_Study1_influenceme.rds")
+model_est <- readRDS("vgt_uppsDC_Study1_influenceme.rds")
+
+```
+
+Inluence.ME: DFBetas (DC)
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.26, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+plot(model_est,which="dfbetas",parameters=4,cutoff=0.26, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (DC)
+
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Inluence.ME: significance (DC)
+
+173 and 221 may be influential although Cook's normal. Refit without those observations.
+```{r}
+sigtest(model_est, test=1.96)$`Consc`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # 186,173 - not high Cook's
+sigtest(model_est, test=1.96)$`Consc:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`Consc:sexmale` # 221 w. high Cook's (173 high dfb)
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`Consc:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+#### Refitting DC model without 221
+
+```{r}
+
+ml.vgt.upps.dc.jn.no221 = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=filter(vgt.uncued.jn, !id=="221"), family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.dc.jn.no221)
+
+#Table
+summary <- summary(ml.vgt.upps.dc.jn.no221)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.dc.jn.no221, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsD2.jn.ft <- as.data.frame(tab)
+vgt.uppsD2.jn.ft <- round(vgt.uppsD2.jn.ft,3)
+vgt.uppsD2.jn.ft <- tibble::rownames_to_column(vgt.uppsD2.jn.ft, var = "Predictor")
+
+vgt.uppsD2.jn.ft.table <- vgt.uppsD2.jn.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsD2_jn_table <- flextable(vgt.uppsD2.jn.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsD2_jn_table)
+print(doc, target = "apa_vgt_uppsD2_jn_table.docx")
+
+```
+
+###SS
+```{r}
+plot(resid(ml.vgt.upps.ss.jn))
+
+binnedplot(fitted(ml.vgt.upps.ss.jn), 
+           residuals(ml.vgt.upps.ss.jn, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.ss.jn@frame$EVR,pearson=residuals(ml.vgt.upps.ss.jn,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+Inluence.ME: influence model estimate (SS)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+model_est <- influence(ml.vgt.upps.ss.jn,group="id", count = TRUE)
+saveRDS(model_est, file = "vgt_uppsSS_Study1_influenceme.rds")
+#model_est <- readRDS("vgt_uppsSS_Study1_influenceme.rds")
+```
+
+Inluence.ME: DFBetas (SS)
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.26, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (SS)
+
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Inluence.ME: significance (SS)
+
+```{r}
+sigtest(model_est, test=1.96)$`SensationSeeking`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` #no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`SensationSeeking:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`SensationSeeking:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`SensationSeeking:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+
+# UPPS associations with VGT 
+## Study2
+### Urgency
+
+```{r}
+ml.vgt.upps.em.ncrg = glmer(risk ~ EmotionBased*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.ncrg, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.ncrg)
+
+#Table
+summary <- summary(ml.vgt.upps.em.ncrg)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.em.ncrg, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsE.ncrg.ft <- as.data.frame(tab)
+vgt.uppsE.ncrg.ft <- round(vgt.uppsE.ncrg.ft,3)
+vgt.uppsE.ncrg.ft <- tibble::rownames_to_column(vgt.uppsE.ncrg.ft, var = "Predictor")
+
+vgt.uppsE.ncrg.ft.table <- vgt.uppsE.ncrg.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsE_ncrg_table <- flextable(vgt.uppsE.ncrg.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsE_ncrg_table)
+print(doc, target = "apa_vgt_uppsE_ncrg_table.docx")
+
+```
+
+###DC
+```{r}
+ml.vgt.upps.dc.ncrg = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.ncrg, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.dc.ncrg)
+
+#Table
+summary <- summary(ml.vgt.upps.dc.ncrg)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.dc.ncrg, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsD.ncrg.ft <- as.data.frame(tab)
+vgt.uppsD.ncrg.ft <- round(vgt.uppsD.ncrg.ft,3)
+vgt.uppsD.ncrg.ft <- tibble::rownames_to_column(vgt.uppsD.ncrg.ft, var = "Predictor")
+
+vgt.uppsD.ncrg.ft.table <- vgt.uppsD.ncrg.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsD_ncrg_table <- flextable(vgt.uppsD.ncrg.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsD_ncrg_table)
+print(doc, target = "apa_vgt_uppsD_ncrg_table.docx")
+
+```
+
+###SS
+```{r}
+ml.vgt.upps.ss.ncrg = glmer(risk ~ SensationSeeking*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.ncrg, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.ss.ncrg)
+
+#Table
+summary <- summary(ml.vgt.upps.ss.ncrg)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.ss.ncrg, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsS.ncrg.ft <- as.data.frame(tab)
+vgt.uppsS.ncrg.ft <- round(vgt.uppsS.ncrg.ft,3)
+vgt.uppsS.ncrg.ft <- tibble::rownames_to_column(vgt.uppsS.ncrg.ft, var = "Predictor")
+
+vgt.uppsS.ncrg.ft.table <- vgt.uppsS.ncrg.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsS_ncrg_table <- flextable(vgt.uppsS.ncrg.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsS_ncrg_table)
+print(doc, target = "apa_vgt_uppsS_ncrg_table.docx")
+
+```
+
+## VGT UPPS NCRG associations diagnostics
+### Urgency
+```{r}
+plot(resid(ml.vgt.upps.em.ncrg))
+
+binnedplot(fitted(ml.vgt.upps.em.ncrg), 
+           residuals(ml.vgt.upps.em.ncrg, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.em.ncrg@frame$EVR,pearson=residuals(ml.vgt.upps.em.ncrg,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Inluence.ME: influence model estimate (EBRA)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.upps.em.ncrg,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsEB_Study2_influenceme.rds")
+model_est <- readRDS("vgt_uppsEB_Study2_influenceme.rds")
+```
+Inluence.ME: DFBetas (EBRA)
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.27, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (EBRA)
+
+```{r}
+cooks.distance(model_est,parameter=2,3,4,5,6,7,8,9,10,11) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+
+Inluence.ME: significance (EBRA)
+```{r}
+sigtest(model_est, test=-1.96)$`EmotionBased`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`EmotionBased:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EmotionBased:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`EmotionBased:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # many cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+###DC
+
+```{r}
+plot(resid(ml.vgt.upps.dc.ncrg))
+
+binnedplot(fitted(ml.vgt.upps.dc.ncrg), 
+           residuals(ml.vgt.upps.dc.ncrg, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.dc.ncrg@frame$EVR,pearson=residuals(ml.vgt.upps.dc.ncrg,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Inluence.ME: influence model estimate (DC)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.upps.dc.ncrg,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsDC_Study2_influenceme.rds")
+model_est <- readRDS("vgt_uppsDC_Study2_influenceme.rds")
+```
+Inluence.ME: DFBetas (DC)
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.27, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (DC)
+
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Inluence.ME: significance (DC)
+
+```{r}
+sigtest(model_est, test=-1.96)$`Consc`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # 303,304,306,307,308,316,333,334,340,347 (304 also has high Cook's)
+sigtest(model_est, test=-1.96)$`Consc:EVR`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`Consc:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`Consc:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+###SS
+
+```{r}
+plot(resid(ml.vgt.upps.ss.ncrg))
+
+binnedplot(fitted(ml.vgt.upps.ss.ncrg), 
+           residuals(ml.vgt.upps.ss.ncrg, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.ss.ncrg@frame$EVR,pearson=residuals(ml.vgt.upps.ss.ncrg,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Inluence.ME: influence model estimate (SS)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+model_est <- influence(ml.vgt.upps.ss.ncrg,group="id", count = TRUE)
+saveRDS(model_est, file = "vgt_uppsSS_Study2_influenceme.rds")
+#model_est <- readRDS("vgt_uppsSS_Study2_influenceme.rds")
+```
+Inluence.ME: DFBetas (SS)
+
+```{r}
+model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.27, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (SS)
+
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.07, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+Inluence.ME: significance (SS)
+344 also has large Cook's
+```{r}
+sigtest(model_est, test=-1.96)$`SensationSeeking`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`SensationSeeking:EVR`# 303, 304,309, 312, 315, 320, 330,331,334,335,336,344,345,346,349,350,357,358
+sigtest(model_est, test=1.96)$`SensationSeeking:sexmale` # 344
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # 344
+sigtest(model_est, test=1.96)$`SensationSeeking:sexmale:EVR` # 335,344
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+#### Refitting Study 2 Urgency model excluding 344 and 311. 
+No changes in significance at the corrected level
+```{r}
+ml.vgt.upps.em.ncrg.no344 = glmer(risk ~ EmotionBased*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id),data=filter(vgt.uncued.ncrg, !id=="344"), family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.ncrg.no344)
+
+ml.vgt.upps.em.ncrg.no311 = glmer(risk ~ EmotionBased*sex*EVR + pit_version + task_order + scale(trial) + (scale(trial)+EVR|id),data=filter(vgt.uncued.ncrg, !id=="311"), family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.ncrg.no311)
+```
+
+#### Refitting Study2 DC model excluding 304
+
+```{r}
+ml.vgt.upps.em.ncrg.no304 = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=filter(vgt.uncued.ncrg, !id=="304"), family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.ncrg.no304)
+
+#Table
+summary <- summary(ml.vgt.upps.em.ncrg.no304)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.em.ncrg.no304, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsD2.ncrg.ft <- as.data.frame(tab)
+vgt.uppsD2.ncrg.ft <- round(vgt.uppsD2.ncrg.ft,3)
+vgt.uppsD2.ncrg.ft <- tibble::rownames_to_column(vgt.uppsD2.ncrg.ft, var = "Predictor")
+
+vgt.uppsD2.ncrg.ft.table <- vgt.uppsD2.ncrg.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsD2_ncrg_table <- flextable(vgt.uppsD2.ncrg.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsD2_ncrg_table)
+print(doc, target = "apa_vgt_uppsD2_ncrg_table.docx")
+```
+
+#### Refitting Study2 SS model excluding 344
+```{r}
+ml.vgt.upps.em.ncrg.no344 = glmer(risk ~ SensationSeeking*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=filter(vgt.uncued.ncrg, !id=="344"), family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.ncrg.no344)
+
+#Table
+summary <- summary(ml.vgt.upps.em.ncrg.no344)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.em.ncrg.no344, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsS2.ncrg.ft <- as.data.frame(tab)
+vgt.uppsS2.ncrg.ft <- round(vgt.uppsS2.ncrg.ft,3)
+vgt.uppsS2.ncrg.ft <- tibble::rownames_to_column(vgt.uppsS2.ncrg.ft, var = "Predictor")
+
+vgt.uppsS2.ncrg.ft.table <- vgt.uppsS2.ncrg.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsS2_ncrg_table <- flextable(vgt.uppsS2.ncrg.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsS2_ncrg_table)
+print(doc, target = "apa_vgt_uppsS2_ncrg_table.docx")
+
+```
+
+# UPPS associations with VGT: Study3
+## Urgency
+```{r}
+ml.vgt.upps.em.hannah = glmer(risk ~ EmotionBased*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.hannah, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.em.hannah)
+
+#Table
+summary <- summary(ml.vgt.upps.em.hannah)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.em.hannah, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsE.hannah.ft <- as.data.frame(tab)
+vgt.uppsE.hannah.ft <- round(vgt.uppsE.hannah.ft,3)
+vgt.uppsE.hannah.ft <- tibble::rownames_to_column(vgt.uppsE.hannah.ft, var = "Predictor")
+
+vgt.uppsE.hannah.ft.table <- vgt.uppsE.hannah.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsE_hannah_table <- flextable(vgt.uppsE.hannah.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsE_hannah_table)
+print(doc, target = "apa_vgt_uppsE_hannah_table.docx")
+
+```
+
+## DC
+
+```{r}
+ml.vgt.upps.dc.hannah = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.hannah, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.dc.hannah)
+
+#Table
+summary <- summary(ml.vgt.upps.dc.hannah)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.dc.hannah, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsD.hannah.ft <- as.data.frame(tab)
+vgt.uppsD.hannah.ft <- round(vgt.uppsD.hannah.ft,3)
+vgt.uppsD.hannah.ft <- tibble::rownames_to_column(vgt.uppsD.hannah.ft, var = "Predictor")
+
+vgt.uppsD.hannah.ft.table <- vgt.uppsD.hannah.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsD_hannah_table <- flextable(vgt.uppsD.hannah.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsD_hannah_table)
+print(doc, target = "apa_vgt_uppsD_hannah_table.docx")
+
+```
+
+#SS
+
+```{r}
+ml.vgt.upps.ss.hannah = glmer(risk ~ SensationSeeking*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=vgt.uncued.hannah, family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.ss.hannah)
+
+#Table
+summary <- summary(ml.vgt.upps.ss.hannah)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.ss.hannah, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsS.hannah.ft <- as.data.frame(tab)
+vgt.uppsS.hannah.ft <- round(vgt.uppsS.hannah.ft,3)
+vgt.uppsS.hannah.ft <- tibble::rownames_to_column(vgt.uppsS.hannah.ft, var = "Predictor")
+
+vgt.uppsS.hannah.ft.table <- vgt.uppsS.hannah.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsS_hannah_table <- flextable(vgt.uppsS.hannah.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsS_hannah_table)
+print(doc, target = "apa_vgt_uppsS_hannah_table.docx")
+
+```
+
+## VGT UPPS Study 3 associations diagnostics
+### EBRA
+```{r}
+plot(resid(ml.vgt.upps.em.hannah))
+
+binnedplot(fitted(ml.vgt.upps.em.hannah), 
+           residuals(ml.vgt.upps.em.hannah, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.em.hannah@frame$EVR,pearson=residuals(ml.vgt.upps.em.hannah,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Inluence.ME: influence model estimate (EBRA)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r,include=FALSE}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.upps.em.hannah,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsEB_Study3_influenceme.rds")
+model_est <- readRDS("vgt_uppsEB_Study3_influenceme.rds")
+
+```
+
+Inluence.ME: DFBetas (EBRA)
+```{r}
+#model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.23, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+Inluence.ME: Cook's (EBRA)
+
+```{r}
+cooks.distance(model_est,parameter=2,3,4,5,6,7,8,9,10,11) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.053, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+
+```
+Inluence.ME: significance (EBRA)
+
+```{r}
+sigtest(model_est, test=-1.96)$`EmotionBased`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`EmotionBased:EVR`# no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`EmotionBased:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`EmotionBased:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+### DC
+```{r}
+plot(resid(ml.vgt.upps.dc.hannah))
+
+binnedplot(fitted(ml.vgt.upps.dc.hannah), 
+           residuals(ml.vgt.upps.dc.hannah, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.dc.hannah@frame$EVR,pearson=residuals(ml.vgt.upps.dc.hannah,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Inluence.ME: influence model estimate (DC)
+The influence() function takes a very long time to run, so it is recommended that the .rds file is read in rather than running the function. If wanting to run the diagnostics from scratch, uncomment the first line of code with the influence() command. The model_est object can then be saved as a .rds file with saveRDS().
+```{r}
+# Run influence.ME to do mathematical of above
+#model_est <- influence(ml.vgt.upps.dc.hannah,group="id", count = TRUE)
+#saveRDS(model_est, file = "vgt_uppsDC_Study3_influenceme.rds")
+model_est <- readRDS("vgt_uppsDC_Study3_influenceme.rds")
+```
+Influence.ME: DFBetas (DC)
+
+```{r}
+#model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.23, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+
+Influence.ME: Cook's (DC)
+```{r}
+cooks.distance(model_est,parameter=2,3,4,5,6,7,8,9,10,11) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.06, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+
+Inluence.ME: significance (DC)
+417 changes significance and also has high Cook's - refit without
+```{r}
+sigtest(model_est, test=1.96)$`Consc`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`Consc:EVR`# no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`Consc:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # 417 also has high Cook's
+sigtest(model_est, test=1.96)$`Consc:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+####Refit DC model without 417
+
+```{r}
+ml.vgt.upps.dc.hannah.no417 = glmer(risk ~ Consc*sex*EVR + task_order + scale(trial) + (scale(trial)+EVR|id),data=filter(vgt.uncued.hannah, !id=="417"), family = binomial,control = glmerControl(optimizer="bobyqa")) # bound optimization by quadratic approximation (BOBYQA); benefits in terms of speed
+summary(ml.vgt.upps.dc.hannah.no417)
+
+#Table
+summary <- summary(ml.vgt.upps.dc.hannah.no417)
+Estimate <- summary$coefficients[,"Estimate"]
+se <- summary$coefficients[,"Std. Error"]
+z <- summary$coefficients[, "z value"]
+p <- summary$coefficients[, "Pr(>|z|)"]
+OR <- exp(Estimate)
+cc <- confint(ml.vgt.upps.dc.hannah.no417, parm="beta_",method="Wald")
+expcc <- exp(cc)
+tab <- cbind(Estimate,se,z,p,OR,expcc)
+print(tab,digits=3)
+
+vgt.uppsD2.hannah.ft <- as.data.frame(tab)
+vgt.uppsD2.hannah.ft <- round(vgt.uppsD2.hannah.ft,3)
+vgt.uppsD2.hannah.ft <- tibble::rownames_to_column(vgt.uppsD2.hannah.ft, var = "Predictor")
+
+vgt.uppsD2.hannah.ft.table <- vgt.uppsD2.hannah.ft %>% 
+  mutate(
+    `OR [95% CI]`=paste0(OR,"[", `2.5 %`, ", ", `97.5 %`, "]")
+  ) %>% 
+  dplyr::select(Predictor, Estimate, se, z, p, `OR [95% CI]`)
+
+
+apa_vgt_uppsD2_hannah_table <- flextable(vgt.uppsD2.hannah.ft.table) %>%
+  autofit() %>% 
+  theme_booktabs()
+
+# Save to Word
+doc <- read_docx() %>%
+  body_add_flextable(apa_vgt_uppsD2_hannah_table)
+print(doc, target = "apa_vgt_uppsD2_hannah_table.docx")
+
+```
+
+###SS
+```{r}
+plot(resid(ml.vgt.upps.ss.hannah))
+
+binnedplot(fitted(ml.vgt.upps.ss.hannah), 
+           residuals(ml.vgt.upps.ss.hannah, type = "response"), 
+           nclass = NULL, 
+           xlab = "Expected Values", 
+           ylab = "Average residual", 
+           main = "Binned residual plot", 
+           cex.pts = 0.8, 
+           col.pts = 1, 
+           col.int = "gray")
+
+# Predictor variable linearity - should be same at each level of EV.
+ggplot(data.frame(x1=ml.vgt.upps.ss.hannah@frame$EVR,pearson=residuals(ml.vgt.upps.ss.hannah,type="pearson")),
+      aes(x=x1,y=pearson)) +
+    geom_point() +
+    theme_bw()
+```
+
+Influence.ME: model estimate (SS)
+```{r,include=FALSE}
+# Run influence.ME to do mathematical of above
+model_est <- influence(ml.vgt.upps.ss.hannah,group="id", count = TRUE)
+saveRDS(model_est, file = "vgt_uppsSS_Study3_influenceme.rds")
+#model_est <- readRDS("vgt_uppsSS_Study3_influenceme.rds")
+```
+
+Influence.ME: DFBetas (SS
+```{r}
+#model_est.dfB <- dfbetas(model_est) 
+plot(model_est,which="dfbetas",parameters=c(2,3,4,5,6,7,8,9,10,11),cutoff=0.23, xlab="DFbetaS",ylab="Participant") # cutoff value 2/sqrt(n)
+#plot(model_est,which="dfbetas",parameters=c(4,9),cutoff=0.15, xlab="DFbetaS",ylab="Participant")
+```
+
+Influence.ME: Cook's (SS)
+```{r}
+cooks.distance(model_est) 
+plot(model_est,which ='cook' , sort=TRUE, cutoff =0.06, xlab="Cook´s Distance", ylab="Participant") # cutoff value 4/n
+```
+
+Inluence.ME: significance (SS)
+```{r}
+sigtest(model_est, test=-1.96)$`SensationSeeking`# no subjects whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale`# no subjects whose elimination changes significance
+sigtest(model_est, test=1.96)$`EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`SensationSeeking:EVR`# no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`SensationSeeking:sexmale` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=1.96)$`SensationSeeking:sexmale:EVR` # no cases whose elimination changes significance
+sigtest(model_est, test=-1.96)$`task_ordersecond` # no cases whose elimination changes significance 
+sigtest(model_est, test=1.96)$`scale(trial)` # no cases whose elimination changes significance
+```
+
+# Figure 2
+```{r}
+# Arrange the four panels
+f2.grid <- ggarrange(
+  p.urgency, p.dc,
+  p.ss, p.vgt,
+  ncol = 2, nrow = 2,
+  labels = c("A", "B", "C", "D"),
+  font.label = list(size = 18, face = "bold"),
+  align = "hv"
+)
+
+f2.grid
+ggsave(filename = "Fig2.tiff", plot=f2.grid, width = 14, height = 9, dpi = 300)
+
+```
+
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
